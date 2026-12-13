@@ -77,18 +77,49 @@ def shadow_preview(gray: np.ndarray, shadow: np.ndarray, dark_el: np.ndarray) ->
     return out
 
 
+def organic_family(shape: tuple[int, int], spacing: float, angle_deg: float, rng: np.random.Generator,
+                   angle_var: float = 4.0, keep: tuple[float, float] = (0.45, 1.0)):
+    """Живое семейство штрихов: шаг неравномерный, угол плывёт от линии к линии, плотность идёт волнами (не «подложенный hatch»)."""
+    import math
+
+    from .perspective import _clip_line
+
+    h, w = shape
+    diag = math.hypot(h, w)
+    cx, cy = w / 2.0, h / 2.0
+    ph1, ph2, ph3 = rng.uniform(0, 6.28, 3)
+    out = []
+    o = -diag / 2.0
+    while o < diag / 2.0:
+        o += spacing * float(np.clip(rng.gamma(3.0, 1 / 3.0), 0.4, 1.9))
+        wave = 0.5 + 0.5 * math.sin(o / (22 * spacing) + ph1) * math.sin(o / (9 * spacing) + ph2)
+        if rng.random() > keep[0] + (keep[1] - keep[0]) * wave:
+            continue
+        a = math.radians(angle_deg + angle_var * math.sin(o / (30 * spacing) + ph3) + float(rng.normal(0, angle_var * 0.25)))
+        u = np.array([math.cos(a), math.sin(a)])
+        n = np.array([-u[1], u[0]])
+        p = np.array([cx, cy]) + n * o
+        c = _clip_line(p, u, w, h)
+        if c:
+            out.append((p, u, c[0], c[1]))
+    return out
+
+
 def shadow_hatch(shadow: np.ndarray, depth: np.ndarray, cfg, k: float, rng: np.random.Generator):
     """Тонкая плотная штриховка тени: основное семейство под одним углом, перекрёстное — только в глубокой тени."""
     from .hatch import hatch_family
-    from .perspective import family_lines
 
+    from dataclasses import replace
+
+    # штрихи тени короткие, с разной длиной и разрывами, а не сквозные линии через всю стену
+    cfg = replace(cfg, hatch_max_run=75.0 * k, hatch_min_run=14.0 * k, hatch_gap=5.0 * k, hatch_jitter=4.0 * k, hatch_wobble=max(cfg.hatch_wobble, 0.8 * k))
     out = []
     if not shadow.any():
         return out
     t = np.where(shadow, 0.0, 1.0).astype(np.float32)
     sp = max(3.0 * k, 2.0)
-    out += hatch_family(t, family_lines(t.shape, sp, 0.0, np.zeros(2), None, -58.0), 0.5, cfg, rng)
+    out += hatch_family(t, organic_family(t.shape, sp, -58.0, rng), 0.5, cfg, rng)
     deep = np.where(depth > 0.38, 0.0, 1.0).astype(np.float32)
     if (deep < 1).any():
-        out += hatch_family(deep, family_lines(deep.shape, sp * 1.1, 0.5, np.zeros(2), None, -20.0), 0.5, cfg, rng)
+        out += hatch_family(deep, organic_family(deep.shape, sp * 1.1, -20.0, rng, angle_var=5.0, keep=(0.3, 0.9)), 0.5, cfg, rng)
     return out

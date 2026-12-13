@@ -250,6 +250,11 @@ def build_hatch_layers(gray: np.ndarray, cfg: StyleConfig, scene=None, persp=Non
                 fl = [ln for i, ln in enumerate(fl) if i % 5 < 3]  # группы по три штриха и просвет — блик
                 glass_lines = hatch_family(t_open, fl, 0.5, cfg, rng)
         t_glass = only(sc.GLASS, gain=0.72)
+        gm = getattr(scene, "glass", None)
+        if gm is not None and gm.any() and not cfg.glass_sets:
+            # гравюра: на стекле общей штриховки нет — его рисуют вертикальные штрихи glass.py
+            t_bld = np.where(gm, 1.0, t_bld).astype(np.float32)
+            t_glass = np.where(gm, 1.0, t_glass).astype(np.float32)
         t_ground = only(*sc.GROUND_IDS)
         t_water = only(sc.WATER)
         for i, (angle, offsets, thr) in enumerate(cfg.passes):
