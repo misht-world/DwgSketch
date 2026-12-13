@@ -47,11 +47,18 @@ def models_dir() -> Path:
 
 
 def model_path(repo: str) -> str:
-    r"""Скачивает репозиторий модели в %LOCALAPPDATA%\DwgSketch\models\<имя> (один раз) и возвращает путь."""
+    r"""Путь к модели в %LOCALAPPDATA%\DwgSketch\models\<имя>. Если модель уже скачана — сеть не трогаем
+    (проверка Hugging Face при плохой сети зависает); иначе скачиваем один раз."""
     from huggingface_hub import snapshot_download
 
     target = models_dir() / repo.replace("/", "__")
-    return snapshot_download(repo, local_dir=str(target), ignore_patterns=["*.pth", "*.msgpack", "*.h5", "*.onnx"])
+    marker = target / ".dwgsketch_complete"
+    if marker.exists():
+        return str(target)
+    path = snapshot_download(repo, local_dir=str(target), ignore_patterns=["*.pth", "*.msgpack", "*.h5", "*.onnx"])
+    if any(target.glob("*.safetensors")) or any(target.glob("*.bin")):
+        marker.write_text("ok", encoding="utf-8")
+    return path
 
 
 def pick_device(override: str | None = None) -> str:

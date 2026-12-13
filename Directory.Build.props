@@ -4,7 +4,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>0.1.0-alpha.1</Version>
+    <Version>0.1.0-alpha.2</Version>
     <Authors>misht-world</Authors>
     <Copyright>Copyright (c) 2026 misht-world</Copyright>
     <Product>DwgSketch</Product>
