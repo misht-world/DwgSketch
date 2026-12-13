@@ -1,9 +1,8 @@
 import json
 from pathlib import Path
 
-import pytest
-
 import numpy as np
+import pytest
 from PIL import Image
 
 from dwgsketch_engine import cli
@@ -222,3 +221,23 @@ def test_ragged_edge_cuts_only_near_border():
     assert far in out
     assert all(0 < p[0] < 1000 for pl in out for p in pl if pl is not far)
     assert ragged_edge([Layer("x", [edge])], 1000, 1000, 0, np.random.default_rng(1))[0].polylines == [edge]
+
+
+def test_shadow_separates_shade_from_dark_element():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from dwgsketch_engine import scene as sc
+    from dwgsketch_engine.shadow import shadow_maps
+
+    h, w = 200, 300
+    gray = np.full((h, w), 0.8, np.float32)
+    gray[:, 150:] = 0.5   # затенённая часть той же стены
+    gray[40:90, 30:80] = 0.1  # окно — тёмный элемент
+    lab = np.ones((h, w), np.int32)
+    scn = SimpleNamespace(groups=np.full((h, w), sc.BUILDING, np.uint8), regions=lab)
+    shadow, dark, _ = shadow_maps(gray, scn, 1.0)
+    assert shadow[100:190, 200:290].mean() > 0.8
+    assert shadow[50:80, 40:70].mean() < 0.1
+    assert dark[50:80, 40:70].mean() > 0.8

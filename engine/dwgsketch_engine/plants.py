@@ -115,7 +115,7 @@ def _outline(mask: np.ndarray, tone_local: np.ndarray, depth: np.ndarray, step0:
             ix = min(w - 1, max(0, int(p0[0])))
             iy = min(h - 1, max(0, int(p0[1])))
             conifer = (force == "conifer") or (force is None and tone_local[iy, ix] < CONIFER_TONE)
-            if rng.random() < 0.07:  # разрыв контура: линия «живая», не замкнутая
+            if rng.random() < 0.11:  # разрыв контура: линия «живая», не замкнутая
                 if len(path) >= 2:
                     out.append(path)
                 path = []
@@ -176,6 +176,83 @@ def _chunk(polys: list[Polyline], lo: float, hi: float, rng: np.random.Generator
     return out
 
 
+def _hatch_in(region: np.ndarray, angle_deg: float, spacing: float, min_run: float, rng: np.random.Generator,
+              keep: float = 0.85) -> list[Polyline]:
+    """Параллельная штриховка внутри области (маска): отрезки под углом, разрывы, лёгкая неровность."""
+    ys, xs = np.nonzero(region)
+    if len(xs) == 0:
+        return []
+    h, w = region.shape
+    th = math.radians(angle_deg)
+    d = np.array([math.cos(th), math.sin(th)])
+    n = np.array([-d[1], d[0]])
+    cx, cy = float(xs.mean()), float(ys.mean())
+    half = float(np.hypot(xs.max() - xs.min(), ys.max() - ys.min())) / 2 + 2
+    out: list[Polyline] = []
+    ts = np.arange(-half, half, 1.5)
+    for o in np.arange(-half, half, spacing):
+        if rng.random() > keep:
+            continue
+        px = cx + n[0] * (o + rng.normal(0, spacing * 0.12)) + d[0] * ts
+        py = cy + n[1] * (o + rng.normal(0, spacing * 0.12)) + d[1] * ts
+        ix = np.round(px).astype(int)
+        iy = np.round(py).astype(int)
+        ok = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+        inside = np.zeros(len(ts), bool)
+        inside[ok] = region[iy[ok], ix[ok]]
+        i = 0
+        while i < len(ts):
+            if not inside[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(ts) and inside[j + 1]:
+                j += 1
+            if (j - i) * 1.5 >= min_run:
+                a = float(rng.uniform(0, 0.12)) * (j - i)
+                b = float(rng.uniform(0, 0.12)) * (j - i)
+                i0, j0 = int(i + a), int(j - b)
+                out.append([(float(px[i0]), float(py[i0])), (float(px[j0]), float(py[j0]))])
+            i = j + 1
+    return out
+
+
+def _shadow_side(comp: np.ndarray, core: np.ndarray) -> np.ndarray:
+    """Тень в кроне: тёмное ядро в нижней и правой части кроны (свет сверху-слева)."""
+    ys, xs = np.nonzero(comp)
+    if len(xs) == 0:
+        return comp
+    x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+    h, w = comp.shape
+    yy = (np.arange(h)[:, None] - y0) / max(y1 - y0, 1)
+    xx = (np.arange(w)[None, :] - x0) / max(x1 - x0, 1)
+    return core & comp & ((yy * 0.65 + xx * 0.35) > 0.72)
+
+
+def branches(trunks: list[Polyline], k: float, rng: np.random.Generator) -> list[Polyline]:
+    """Ветви от вершин стволов: 2–3 ветви разной длины и угла, на каждой — веточка."""
+    out: list[Polyline] = []
+    for tr in trunks:
+        a = np.array(tr)
+        top = a[np.argmin(a[:, 1])]
+        bot = a[np.argmax(a[:, 1])]
+        length = float(np.hypot(*(top - bot)))
+        if length < 60 * k:
+            continue
+        for _ in range(int(rng.integers(2, 4))):
+            ang = math.radians(float(rng.uniform(20, 58))) * (1 if rng.random() < 0.5 else -1)
+            ln = length * float(rng.uniform(0.2, 0.42))
+            start = top + (bot - top) * float(rng.uniform(0.0, 0.18))
+            d = np.array([math.sin(ang), -math.cos(ang)])
+            mid = start + d * ln * 0.55 + np.array([rng.normal(0, 2 * k), rng.normal(0, 2 * k)])
+            end = start + d * ln
+            out.append([tuple(map(float, start)), tuple(map(float, mid)), tuple(map(float, end))])
+            ang2 = ang + math.radians(float(rng.uniform(25, 50))) * (1 if rng.random() < 0.5 else -1)
+            d2 = np.array([math.sin(ang2), -math.cos(ang2)])
+            out.append([tuple(map(float, mid)), tuple(map(float, mid + d2 * ln * 0.4))])
+    return out
+
+
 def plant_layers(scn, tone: np.ndarray, cfg: StyleConfig, k: float, rng: np.random.Generator) -> dict[str, list[Polyline]]:
     """Возвращает {'contour': силуэты, 'veg': скупое заполнение}. tone — рабочий тон 0..1 (0 — тёмный)."""
     g = scn.groups
@@ -196,6 +273,32 @@ def plant_layers(scn, tone: np.ndarray, cfg: StyleConfig, k: float, rng: np.rand
         core = _clean((heavy < lvl) & mask_all, k, 16)
         inner = _outline(core, tone_local, depth, 18, amp, k, rng, border=2)
         out["veg"] += _chunk(inner, 70 * k, 200 * k, rng, k)
+
+    # Приёмы по образцам (docs/staffage.md): просветы в кроне, штриховка тени, разрывы силуэта
+    for mask_all, conifer_possible in ((tree, True), (shrub, False)):
+        lab, n = ndimage.label(mask_all)
+        for i in range(1, n + 1):
+            comp = lab == i
+            ys, xs = np.nonzero(comp)
+            if len(xs) < (24 * k) ** 2:
+                continue
+            ch, cw = ys.max() - ys.min(), xs.max() - xs.min()
+            conifer = conifer_possible and (float(tone_local[comp].mean()) < CONIFER_TONE or ch > 1.7 * max(cw, 1))
+            core = (heavy < 0.34) & comp
+            shade = _shadow_side(comp, core)
+            shade = cv2.morphologyEx(shade.astype(np.uint8), cv2.MORPH_OPEN, np.ones((int(5 * k) | 1,) * 2, np.uint8)) > 0
+            dep = float(depth[comp].mean())
+            sp = (4.6 if conifer else 6.5) * k * (0.7 + 0.6 * dep)
+            out["veg"] += _hatch_in(shade, 90.0 if conifer else 64.0, sp, 9 * k, rng, keep=0.6)
+            # просветы неба и светлые «окна» в кроне — контуры неправильной формы
+            holes = comp & (tone_local > 0.72)
+            holes = cv2.morphologyEx(holes.astype(np.uint8), cv2.MORPH_OPEN, np.ones((int(3 * k) | 1,) * 2, np.uint8)) > 0
+            hl, hn = ndimage.label(holes)
+            keep = np.zeros(hn + 1, bool)
+            if hn:
+                sz = ndimage.sum(holes, hl, index=np.arange(1, hn + 1))
+                keep[1:] = (sz > (5 * k) ** 2) & (sz < (70 * k) ** 2)
+            out["veg"] += _chunk(_outline(keep[hl], tone_local, depth, 9, 0.6, k, rng, border=2), 40 * k, 120 * k, rng, k)
 
     # скупые группы листьев в тёмных зонах: незамкнутые треугольники неправильной формы
     dark = np.clip((0.36 - heavy) / 0.36, 0, 1) * np.isin(g, sc.VEG_IDS)

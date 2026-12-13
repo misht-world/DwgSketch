@@ -19,3 +19,4 @@
 - Ragged edge: lines near the frame are cut by a random wavy border, 1-2 waves per side, depth up to 10% (`edge` in settings, 0 = off); thick line ends taper to zero.
 - Detail levels 1–7 and in-command settings prompt.
 - Experimental: facade-element model (SegFormer CMP Facade) disabled by default (`DWGSKETCH_FACADE=1`); results in docs/models.md.
+- Shadows on walls: thin dense hatching (`SKETCH_SHADOW`, width 0) only where the same surface is darker; windows, frames and dark materials are told apart and left unhatched.

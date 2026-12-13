@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from collections.abc import Callable
 
 import cv2
@@ -63,6 +64,7 @@ def run(
     fine_lines: list = []
     plant_sil: list = []
     plant_veg: list = []
+    plant_branches: list = []
     if scene is not None:
         from . import scene as sc
         from .hatch import _tone_map
@@ -74,6 +76,8 @@ def run(
         trunks = trunk_lines(contour + details, cv2.dilate(treemask.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, kk)
         pl = plant_layers(scene, _tone_map(img.gray, cfg), cfg, kk, np.random.default_rng(5))
         plant_contour = trunks
+
+        plant_branches = []  # ветви отключены: на ложных стволах дают рогатки
         plant_sil = pl["contour"]
         plant_veg = pl["veg"]
         from .plants import car_lines
@@ -137,10 +141,20 @@ def run(
         details = hand_polylines(details, cfg.overshoot * 0.6, 0.0, cfg.straight_min_len, hrng)
     p(60, "штриховка")
     hatches = build_hatch_layers(img.gray, cfg, scene, persp if persp is not None and persp.vps else None)
+    shadow_lines: list = []
+    if scene is not None and scene.regions is not None:
+        from .shadow import shadow_hatch, shadow_maps, shadow_preview
+
+        sm, dk, sd = shadow_maps(img.gray, scene, max(img.gray.shape) / 1280.0)
+        shadow_lines = shadow_hatch(sm, sd, cfg, max(img.gray.shape) / 1280.0, np.random.default_rng(17))
+        if debug_dir:
+            cv2.imwrite(str(Path(debug_dir) / "shadow.png"), shadow_preview(img.gray, sm, dk))
     p(90, "чистка")
 
-    layers = [Layer("contour", _scale(contour + plant_contour, img.scale)), Layer("detail", _scale(details, img.scale))]
+    layers = [Layer("contour", _scale(contour + plant_contour, img.scale)), Layer("detail", _scale(details + plant_branches, img.scale))]
     layers += [Layer(h.id, _scale(h.polylines, img.scale)) for h in hatches if h.id != "veg"]
+    if shadow_lines:
+        layers.append(Layer("shadow", _scale(shadow_lines, img.scale)))
     # основная масса — самые тонкие линии: мелкие прямые фасада, силуэты и заполнение растений
     thin = fine_lines
     if thin:
