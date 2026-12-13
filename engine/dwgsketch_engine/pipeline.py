@@ -149,10 +149,19 @@ def run(
         shadow_lines = shadow_hatch(sm, sd, cfg, max(img.gray.shape) / 1280.0, np.random.default_rng(17))
         if debug_dir:
             cv2.imwrite(str(Path(debug_dir) / "shadow.png"), shadow_preview(img.gray, sm, dk))
+    glass_lines: list = []
+    if scene is not None and scene.glass is not None and scene.glass.any():
+        from .glass import glints
+
+        glass_lines = glints(scene.glass, cfg, max(img.gray.shape) / 1280.0, np.random.default_rng(19))
+        if debug_dir:
+            cv2.imwrite(str(Path(debug_dir) / "glass.png"), (scene.glass * 255).astype(np.uint8))
     p(90, "чистка")
 
     layers = [Layer("contour", _scale(contour + plant_contour, img.scale)), Layer("detail", _scale(details + plant_branches, img.scale))]
     layers += [Layer(h.id, _scale(h.polylines, img.scale)) for h in hatches if h.id != "veg"]
+    if glass_lines:
+        layers.append(Layer("glass", _scale(glass_lines, img.scale)))
     if shadow_lines:
         layers.append(Layer("shadow", _scale(shadow_lines, img.scale)))
     # основная масса — самые тонкие линии: мелкие прямые фасада, силуэты и заполнение растений

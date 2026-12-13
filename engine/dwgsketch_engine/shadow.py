@@ -35,7 +35,7 @@ def shadow_maps(gray: np.ndarray, scn, k: float) -> tuple[np.ndarray, np.ndarray
     shadow = np.zeros(gray.shape, bool)
     dark_el = np.zeros(gray.shape, bool)
     depth = np.zeros(gray.shape, np.float32)
-    glass = g == sc.GLASS
+    glass = (g == sc.GLASS) | (scn.glass if getattr(scn, "glass", None) is not None else False)
     for r in range(1, n):
         m = (lab == r) & (wall | glass)
         area = int(m.sum())

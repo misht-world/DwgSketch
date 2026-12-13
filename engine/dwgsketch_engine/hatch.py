@@ -241,7 +241,7 @@ def build_hatch_layers(gray: np.ndarray, cfg: StyleConfig, scene=None, persp=Non
             return np.where(m, tone * gain, 1.0).astype(np.float32)
 
         t_bld = only(sc.BUILDING, sc.OTHER)
-        if cfg.glass_sets:
+        if cfg.glass_sets and getattr(scene, "glass", None) is None:
             comp = _dark_openings(tone, np.isin(g, [sc.BUILDING, sc.GLASS, sc.OTHER]), cfg)
             if comp.any():
                 t_open = np.where(comp, 0.0, 1.0).astype(np.float32)

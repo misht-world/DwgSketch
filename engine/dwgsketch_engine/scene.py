@@ -69,6 +69,7 @@ class Scene:
     depth: np.ndarray    # float32 HxW, 0 — далеко, 1 — близко
     regions: np.ndarray | None = None  # int32 HxW: области SAM (0 — небо)
     facade: np.ndarray | None = None  # uint8 HxW, классы CMP Facade (0 — вне здания)
+    glass: np.ndarray | None = None  # bool HxW: остекление (Grounding DINO + SAM)
 
 
 def _release() -> None:
@@ -190,10 +191,22 @@ def analyze(rgb: np.ndarray, device: str | None = None, progress=None) -> Scene:
             import warnings
 
             warnings.warn(f"Нарезка на области недоступна: {e}", stacklevel=2)
+    gl = None
+    if reg is not None and os.environ.get("DWGSKETCH_GLASS") != "0":
+        try:
+            if progress:
+                progress(40, "стекло")
+            from .glass import glass_mask
+
+            gl = glass_mask(rgb, groups, reg, dev)
+        except Exception as e:  # необязательный шаг
+            import warnings
+
+            warnings.warn(f"Поиск остекления недоступен: {e}", stacklevel=2)
     fac = None
     try:
         if os.environ.get("DWGSKETCH_FACADE") != "1":  # экспериментально: на современных рендерах работает плохо
-            return Scene(groups=groups, depth=dep, regions=reg)
+            return Scene(groups=groups, depth=dep, regions=reg, glass=gl)
         if progress:
             progress(38, "элементы фасада")
         fac = facade(rgb, groups, dev)
@@ -201,7 +214,7 @@ def analyze(rgb: np.ndarray, device: str | None = None, progress=None) -> Scene:
         import warnings
 
         warnings.warn(f"Элементы фасада недоступны: {e}", stacklevel=2)
-    return Scene(groups=groups, depth=dep, regions=reg, facade=fac)
+    return Scene(groups=groups, depth=dep, regions=reg, facade=fac, glass=gl)
 
 
 def setup() -> None:
@@ -220,3 +233,5 @@ def setup() -> None:
     AutoModelForDepthEstimation.from_pretrained(model_path(DEPTH_MODEL))
     AutoImageProcessor.from_pretrained(model_path(FACADE_MODEL))
     SegformerForSemanticSegmentation.from_pretrained(model_path(FACADE_MODEL))
+    model_path("facebook/sam2.1-hiera-small")
+    model_path("IDEA-Research/grounding-dino-base")
