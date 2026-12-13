@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Чистый C# без AutoCAD. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>DwgSketch.Core</RootNamespace>
+    <AssemblyName>DwgSketch.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DwgSketch.Core.Tests" />
+  </ItemGroup>
+</Project>

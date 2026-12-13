@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Пакет автозагрузки AutoCAD 2021 (R24.0). AppVersion подставляет scripts/build-bundle.ps1. -->
+<ApplicationPackage SchemaVersion="1.0"
+                    AutodeskProduct="AutoCAD"
+                    ProductType="Application"
+                    Name="DwgSketch"
+                    Description="Raster to line-art sketch"
+                    AppVersion="0.0.0"
+                    ProductCode="{6B1F3C52-8A0E-4D9B-9C57-2F4E1A7D3B90}"
+                    UpgradeCode="{C3A7E0D4-51B2-4F68-8E19-7D2B6A9F0C41}">
+  <CompanyDetails Name="DwgSketch" />
+  <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R24.0" SeriesMax="R24.3" />
+  <Components>
+    <ComponentEntry AppName="DwgSketch"
+                    ModuleName="./Contents/Win64/net48/DwgSketch.Acad.dll"
+                    AppDescription="DWGSKETCH command"
+                    LoadOnAutoCADStartup="True">
+      <Commands GroupName="DWGSKETCH">
+        <Command Global="DWGSKETCH" Local="DWGSKETCH" />
+      </Commands>
+    </ComponentEntry>
+  </Components>
+</ApplicationPackage>

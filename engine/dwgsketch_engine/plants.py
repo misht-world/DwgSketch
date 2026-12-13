@@ -1,0 +1,286 @@
+"""Растения по правилам графики: главное — общий силуэт (кроны группами и по отдельности), стволы и разделение типов.
+Заполнение внутри — скупое, чтобы не перебивать форму.
+  лиственные — «облачный» (фестончатый) силуэт, хвойные — зубчатый (еловые лапы), кусты — мелкий фестон."""
+
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+from scipy import ndimage
+from scipy.ndimage import gaussian_filter1d
+
+from . import scene as sc
+from .config import Polyline, StyleConfig
+
+CONIFER_TONE = 0.34   # локальный тон крон темнее — хвойные
+
+
+def _clean(mask: np.ndarray, k: float, min_side: float) -> np.ndarray:
+    m = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((int(5 * k) | 1,) * 2, np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((int(3 * k) | 1,) * 2, np.uint8))
+    lab, n = ndimage.label(m)
+    if n == 0:
+        return m > 0
+    sizes = ndimage.sum(m, lab, index=np.arange(1, n + 1))
+    keep = np.concatenate([[False], sizes >= (min_side * k) ** 2])
+    return keep[lab]
+
+
+def _resample_closed(pts: np.ndarray, step: float, rng: np.random.Generator | None = None) -> np.ndarray:
+    seg = np.hypot(*np.diff(np.vstack([pts, pts[:1]]), axis=0).T)
+    s = np.concatenate([[0], np.cumsum(seg)])
+    total = s[-1]
+    if rng is None:
+        n = max(8, int(total / step))
+        t = np.linspace(0, total, n, endpoint=False)
+    else:  # неравномерный шаг: крупные и мелкие «лепестки» вперемешку
+        ts = [0.0]
+        while ts[-1] < total:
+            ts.append(ts[-1] + step * float(rng.choice([0.5, 0.75, 1.0, 1.4, 2.0], p=[0.15, 0.25, 0.3, 0.2, 0.1])))
+        t = np.array(ts[:-1])
+    full = np.vstack([pts, pts[:1]])
+    return np.stack([np.interp(t, s, full[:, 0]), np.interp(t, s, full[:, 1])], axis=1)
+
+
+def _curl(seg: list, p0: np.ndarray, p1: np.ndarray, nm: np.ndarray, hgt: float, rng: np.random.Generator) -> list:
+    """Лепесток с завитком: дуга доходит до вершины и закручивается спиралью внутрь."""
+    apex = np.array(seg[2])
+    r = max(hgt * float(rng.uniform(0.45, 0.8)), 1.0)
+    sgn = 1.0 if rng.random() < 0.5 else -1.0
+    base = math.atan2(-nm[1], -nm[0])  # из вершины внутрь лепестка
+    c = apex - nm * r * 0.1
+    sweep = float(rng.uniform(1.2, 1.9)) * math.pi
+    spiral = []
+    for i in range(1, 8):
+        f = i / 7
+        ang = base + sgn * sweep * f
+        rr = r * (1.0 - 0.55 * f)
+        spiral.append((float(c[0] + rr * math.cos(ang)), float(c[1] + rr * math.sin(ang))))
+    return [seg[0], seg[1], tuple(apex), *spiral, tuple(p1)]
+
+
+def _leaf_group(x: float, y: float, sz: float, rng: np.random.Generator) -> list[tuple[float, float]]:
+    """Группа листьев: незамкнутый треугольник неправильной формы (две-три стороны, зазор в углу)."""
+    ang0 = float(rng.uniform(0, 2 * math.pi))
+    angs = np.sort(rng.uniform(0, 2 * math.pi, 3))
+    angs = angs + ang0
+    rs = rng.uniform(0.5, 1.25, 3) * sz
+    v = [(x + float(r * math.cos(a)), y + float(r * math.sin(a))) for a, r in zip(angs, rs, strict=True)]
+    gap = float(rng.uniform(0.55, 0.8))
+    end = (v[0][0] + (v[2][0] - v[0][0]) * (1 - gap), v[0][1] + (v[2][1] - v[0][1]) * (1 - gap))
+    path = [v[0], v[1], v[2], end] if rng.random() < 0.7 else [v[0], v[1], v[2]]
+    return path
+
+
+def _outline(mask: np.ndarray, tone_local: np.ndarray, depth: np.ndarray, step0: float, amp: float, k: float,
+             rng: np.random.Generator, force: str | None = None, border: int = 3) -> list[Polyline]:
+    """Силуэт маски: фестоны (лиственные/кусты) или зубцы (хвойные) по локальному тону."""
+    h, w = mask.shape
+    cnts, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    out: list[Polyline] = []
+    for c in cnts:
+        pts = c.reshape(-1, 2).astype(float)
+        if len(pts) < 40:
+            continue
+        sig = max(2.0, len(pts) * 0.004)
+        pts = np.stack([gaussian_filter1d(pts[:, 0], sig, mode="wrap"), gaussian_filter1d(pts[:, 1], sig, mode="wrap")], 1)
+        # размер элемента зависит от величины кроны и удалённости
+        area = abs(cv2.contourArea(pts.astype(np.float32)))
+        cx, cy = pts.mean(axis=0)
+        dep = float(depth[min(h - 1, max(0, int(cy))), min(w - 1, max(0, int(cx)))])
+        step = float(np.clip(math.sqrt(area) * 0.07, 14 * k, step0 * k)) * (0.7 + 0.6 * dep)
+        rs = _resample_closed(pts, step, rng)
+        n = len(rs)
+        tang = np.roll(rs, -1, axis=0) - np.roll(rs, 1, axis=0)
+        tn = np.hypot(tang[:, 0], tang[:, 1])[:, None] + 1e-9
+        nrm = np.stack([tang[:, 1], -tang[:, 0]], axis=1) / tn
+        # наружу = туда, где маска пуста
+        probe = (rs + nrm * 3 * k).round().astype(int)
+        inside = mask[np.clip(probe[:, 1], 0, h - 1), np.clip(probe[:, 0], 0, w - 1)]
+        if inside.mean() > 0.5:
+            nrm = -nrm
+        path: list[tuple[float, float]] = []
+        for i in range(n):
+            p0, p1 = rs[i], rs[(i + 1) % n]
+            if min(p0[0], p0[1], w - 1 - p0[0], h - 1 - p0[1]) < border * k:
+                if path:
+                    out.append(path)
+                    path = []
+                continue
+            d = float(np.hypot(*(p1 - p0)))
+            nm = (nrm[i] + nrm[(i + 1) % n]) / 2
+            nm /= (np.hypot(*nm) + 1e-9)
+            ix = min(w - 1, max(0, int(p0[0])))
+            iy = min(h - 1, max(0, int(p0[1])))
+            conifer = (force == "conifer") or (force is None and tone_local[iy, ix] < CONIFER_TONE)
+            if rng.random() < 0.07:  # разрыв контура: линия «живая», не замкнутая
+                if len(path) >= 2:
+                    out.append(path)
+                path = []
+                continue
+            if conifer:
+                tip = (p0 + p1) / 2 + nm * d * float(rng.uniform(0.4, 1.3)) * amp + np.array([0.0, d * 0.2])
+                seg = [tuple(p0), tuple(tip), tuple(p1)]
+            else:
+                # лепесток листвы: дуга разной высоты; часть лепестков завивается в кудрявый завиток
+                hgt = d * float(rng.uniform(0.25, 0.9)) * amp
+                sk = float(rng.uniform(0.3, 0.7))
+                ts = (0.0, sk * 0.5, sk, sk + (1 - sk) * 0.5, 1.0)
+                seg = [tuple(p0 + (p1 - p0) * t + nm * hgt * math.sin(math.pi * t ** (0.5 / max(sk, 0.2))) * float(rng.uniform(0.85, 1.1)))
+                       for t in ts]
+                if rng.random() < 0.5:
+                    seg = _curl(seg, p0, p1, nm, hgt, rng)
+            path = path + seg if not path else path + seg[1:]
+        if len(path) >= 2:
+            out.append(path)
+    return out
+
+
+def _split_jumps(polys: list[Polyline], max_seg: float) -> list[Polyline]:
+    """Разрывает линии в местах скачков (артефакты обхода контура) и отбрасывает обрывки короче двух точек."""
+    out: list[Polyline] = []
+    for pl in polys:
+        cur = [pl[0]]
+        for a, b in zip(pl, pl[1:]):
+            if math.hypot(b[0] - a[0], b[1] - a[1]) > max_seg:
+                if len(cur) >= 2:
+                    out.append(cur)
+                cur = [b]
+            else:
+                cur.append(b)
+        if len(cur) >= 2:
+            out.append(cur)
+    return out
+
+
+def _chunk(polys: list[Polyline], lo: float, hi: float, rng: np.random.Generator, k: float) -> list[Polyline]:
+    """Длинные силуэты режутся на штрихи разной длины (с лёгким перекрытием) — живая линия с нарастанием толщины."""
+    out: list[Polyline] = []
+    for pl in _split_jumps(polys, 90.0 * k):
+        a = np.array(pl)
+        seg = np.hypot(*np.diff(a, axis=0).T)
+        s = np.concatenate([[0], np.cumsum(seg)])
+        total = s[-1]
+        if total <= hi:
+            out.append(pl)
+            continue
+        t = 0.0
+        while t < total - lo * 0.3:
+            e = min(total, t + rng.uniform(lo, hi))
+            idx = np.nonzero((s >= t) & (s <= e))[0]
+            if len(idx) >= 2:
+                out.append([tuple(map(float, a[i])) for i in idx])
+            t = e - rng.uniform(0, 4)
+    return out
+
+
+def plant_layers(scn, tone: np.ndarray, cfg: StyleConfig, k: float, rng: np.random.Generator) -> dict[str, list[Polyline]]:
+    """Возвращает {'contour': силуэты, 'veg': скупое заполнение}. tone — рабочий тон 0..1 (0 — тёмный)."""
+    g = scn.groups
+    depth = scn.depth
+    h, w = g.shape
+    out: dict[str, list[Polyline]] = {"contour": [], "veg": []}
+    tone_local = cv2.GaussianBlur(tone, (0, 0), 6 * k)
+
+    tree = _clean(g == sc.TREE, k, 14)
+    shrub = _clean(g == sc.SHRUB, k, 10)
+    # силуэт групп (весь лес/куст как единая масса)
+    sil = _outline(tree, tone_local, depth, 26, 1.0, k, rng) + _outline(shrub, tone_local, depth, 14, 0.8, k, rng)
+    out["contour"] += _chunk(sil, 90 * k, 230 * k, rng, k)
+
+    # внутренние массы: тёмные ядра крон отдельными тонкими силуэтами (разделение крон внутри леса)
+    heavy = cv2.GaussianBlur(tone, (0, 0), 9 * k)
+    for mask_all, lvl, amp in ((tree, 0.42, 0.7), (shrub, 0.46, 0.6)):
+        core = _clean((heavy < lvl) & mask_all, k, 16)
+        inner = _outline(core, tone_local, depth, 18, amp, k, rng, border=2)
+        out["veg"] += _chunk(inner, 70 * k, 200 * k, rng, k)
+
+    # скупые группы листьев в тёмных зонах: незамкнутые треугольники неправильной формы
+    dark = np.clip((0.36 - heavy) / 0.36, 0, 1) * np.isin(g, sc.VEG_IDS)
+    cell = int(max(9, 12 * k))
+    veg_mask = np.isin(g, sc.VEG_IDS)
+    for y0 in range(0, h - cell, cell):
+        for x0 in range(0, w - cell, cell):
+            d = dark[y0:y0 + cell, x0:x0 + cell].mean()
+            if d < 0.2 or rng.random() > d * 0.12:
+                continue
+            # скопление: центр и 3–7 групп листьев вокруг, плотнее к центру
+            sx = x0 + rng.uniform(0, cell)
+            sy = y0 + rng.uniform(0, cell)
+            for _ in range(int(rng.integers(3, 8))):
+                x = float(sx + rng.normal(0, 1.7 * cell))
+                y = float(sy + rng.normal(0, 1.7 * cell))
+                xi, yi = int(x), int(y)
+                if not (0 <= xi < w and 0 <= yi < h) or not veg_mask[yi, xi] or dark[yi, xi] < 0.1:
+                    continue
+                sz = cell * rng.uniform(0.5, 1.0) * (0.6 + 0.6 * float(depth[yi, xi]))
+                if rng.random() < 0.05:  # галочки — редкий акцент
+                    out["veg"].append([(x - sz, y - sz * 0.25), (x, y + sz * 0.3), (x + sz, y - sz * 0.25)])
+                else:
+                    out["veg"].append(_leaf_group(x, y, sz * 2.0, rng))
+    return out
+
+
+def trunk_lines(polys: list[Polyline], tree_mask: np.ndarray, k: float) -> list[Polyline]:
+    """Стволы и крупные ветви: длинные вертикальные линии внутри деревьев (выпрямляются)."""
+    h, w = tree_mask.shape
+    out: list[Polyline] = []
+    for pl in polys:
+        a = np.array(pl)
+        x0, y0 = a.min(axis=0)
+        x1, y1 = a.max(axis=0)
+        length = float(np.sum(np.hypot(*np.diff(a, axis=0).T)))
+        if length < 45 * k or (y1 - y0) < 2.4 * max(x1 - x0, 1e-6):
+            continue
+        chord = float(np.hypot(*(a[-1] - a[0])))
+        if chord < 0.8 * length:
+            continue  # ствол — почти прямая линия
+        mx, my = a[len(a) // 2]
+        if not tree_mask[min(h - 1, max(0, int(my))), min(w - 1, max(0, int(mx)))]:
+            continue
+        simp = cv2.approxPolyDP(a.astype(np.float32).reshape(-1, 1, 2), 1.5 * k, False).reshape(-1, 2)
+        if len(simp) == 2 or (x1 - x0) < 3 * k:
+            simp = np.array([a[np.argmin(a[:, 1])], a[np.argmax(a[:, 1])]])
+        out.append([(float(x), float(y)) for x, y in simp])
+    return out
+
+
+def car_lines(groups: np.ndarray, k: float, rng: np.random.Generator) -> list[Polyline]:
+    """Автомобили схематично: кузов (силуэт упрощён до нескольких прямых), стёкла, пояс кузова, колёса-эллипсы."""
+    from . import scene as sc
+
+    mask = _clean(groups == sc.VEHICLE, k, 10)
+    lab, n = ndimage.label(mask)
+    out: list[Polyline] = []
+    for i in range(1, n + 1):
+        m = (lab == i).astype(np.uint8)
+        ys, xs = np.nonzero(m)
+        if len(xs) < (14 * k) ** 2:
+            continue
+        x0, x1, y0, y1 = float(xs.min()), float(xs.max()), float(ys.min()), float(ys.max())
+        w, h = x1 - x0, y1 - y0
+        if w < 1.4 * h:  # не похоже на автомобиль сбоку/в три четверти
+            continue
+        cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        c = max(cnts, key=cv2.contourArea)
+        ap = cv2.approxPolyDP(c, 0.025 * cv2.arcLength(c, True), True).reshape(-1, 2).astype(float)
+        out.append([(float(x), float(y)) for x, y in np.vstack([ap, ap[:1]])])
+        # пояс кузова и нижняя линия стёкол
+        belt = y0 + 0.5 * h
+        out.append([(x0 + 0.05 * w, belt), (x1 - 0.04 * w, belt + float(rng.uniform(-1, 1)) * k)])
+        # стойки стёкол
+        top = ys[xs < x0 + 0.5 * w].min() if (xs < x0 + 0.5 * w).any() else y0
+        for fx in (0.28, 0.5, 0.7):
+            out.append([(x0 + fx * w, belt), (x0 + (fx + 0.05 * (fx - 0.5)) * w, max(y0, top) + 0.15 * h)])
+        # колёса: два эллипса у нижней кромки
+        ry = 0.22 * h
+        rx = 0.8 * ry
+        for fx in (0.2, 0.8):
+            cx, cy = x0 + fx * w, y1 - 0.5 * ry
+            t = np.linspace(0, 2 * math.pi, 22)
+            out.append([(cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in t])
+            t = np.linspace(0, 2 * math.pi, 14)
+            out.append([(cx + 0.45 * rx * math.cos(a), cy + 0.45 * ry * math.sin(a)) for a in t])
+    return out

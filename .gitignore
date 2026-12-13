@@ -1,0 +1,16 @@
+bin/
+obj/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.user
+.vs/
+TestResults/
+# Примеры и превью содержат чужие изображения — в репозиторий не входят
+examples/
+engine/tests/snapshots/
+*.dwl
+*.dwl2
+*.bak

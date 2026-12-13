@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.1.0-alpha.1 — 2026-12-09
+- Engine: Canny + skeleton tracing, smoothing and straightening, tone hatching with density build-up and hand-drawn wobble.
+- Scene understanding (OneFormer ADE20K Swin-L, Depth Anything V2 Small): class-based rules, aerial perspective.
+- Perspective: LSD segments, vanishing points (RANSAC), facade-plane hatching, snapping to verticals/vanishing directions.
+- Styles: engrave, sketch, outline; settings: density, detail 1–5.
+- AutoCAD plug-in: `DWGSKETCH` (progress, Esc to cancel, one block with layers, replace previous, hide raster).
+- Core: result schema v1, pixel→WCS transform, clipping, layer table, limits (xUnit).
+
+### Added after the first internal build
+- Engrave: long smooth hatch lines with hierarchical density, cross families, perspective rays on facades; per-vertex widths (taper to zero at the ends).
+- Sketch: crisp merged straight lines snapped to vertical/vanishing directions, hand-drawn overshoot (longer for the longest lines, more so towards the sky), grouped hatch strokes, diagonal glass sets, ground lines converging to vanishing points.
+- Regions: SAM 2 splits the frame into panels, glazing, slabs, shrubs and paving; building silhouette is a thick line, windows and panels are straightened rectangles.
+- Plants: silhouettes (deciduous: curly scalloped; conifers: toothed; shrubs), trunks, sparse clusters of open irregular leaf groups; trees, shrubs, grass, earth, paving, rock and water are separate scene classes.
+- Vehicles: schematic cars (body, belt line, window pillars, wheels).
+- Three line weights: thin (hatching, plants, fine facade lines; width 0), medium (details), thick (contours; width grows smoothly from 0); weights come from polyline width in fractions of the picture, so blackness does not depend on the insertion scale; `lineScale` in settings.
+- Lines of thick/medium layers narrow with distance from the building (depth map).
+- Ragged edge: lines near the frame are cut by a random wavy border, 1-2 waves per side, depth up to 10% (`edge` in settings, 0 = off); thick line ends taper to zero.
+- Detail levels 1–7 and in-command settings prompt.
+- Experimental: facade-element model (SegFormer CMP Facade) disabled by default (`DWGSKETCH_FACADE=1`); results in docs/models.md.

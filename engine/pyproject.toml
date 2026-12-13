@@ -1,0 +1,18 @@
+[project]
+name = "dwgsketch-engine"
+version = "0.1.0"
+description = "Движок DwgSketch: растр -> линейный рисунок"
+requires-python = ">=3.11"
+dependencies = ["numpy", "scipy", "opencv-python-headless", "scikit-image", "ezdxf", "pillow", "shapely"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools]
+packages = ["dwgsketch_engine"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
