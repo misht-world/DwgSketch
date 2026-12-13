@@ -178,22 +178,85 @@ def facade(rgb: np.ndarray, groups: np.ndarray, device: str) -> np.ndarray | Non
         _release()
 
 
+SAM_LIMIT_S = 150.0
+GLASS_LIMIT_S = 60.0
+STUCK = False  # необязательный этап не уложился во время и брошен (процесс надо завершать жёстко)
+
+
+def log(msg: str) -> None:
+    r"""Журнал этапов: %LOCALAPPDATA%\DwgSketch\engine.log (по нему видно, где долго или завис)."""
+    import time
+
+    try:
+        with open(models_dir().parent / "engine.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
+
+
+def setting(key: str, default=None):
+    """Значение из %APPDATA%\\DwgSketch\\settings.json (читает и плагин)."""
+    import json
+
+    try:
+        with open(Path(os.environ.get("APPDATA", "")) / "DwgSketch" / "settings.json", encoding="utf-8-sig") as f:
+            return json.load(f).get(key, default)
+    except (OSError, ValueError):
+        return default
+
+
+def run_limited(fn, seconds: float, name: str):
+    """Выполняет необязательный этап с лимитом времени. Не уложился — None (этап пропущен, рисунок строится без него)."""
+    import threading
+    import time
+
+    global STUCK
+    box: dict = {}
+
+    def work() -> None:
+        try:
+            box["v"] = fn()
+        except Exception as e:  # noqa: BLE001
+            box["e"] = e
+
+    t0 = time.time()
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    th.join(seconds)
+    if th.is_alive():
+        STUCK = True
+        log(f"{name}: превышен лимит {seconds:.0f} с — этап пропущен")
+        return None
+    if "e" in box:
+        log(f"{name}: ошибка {box['e']}")
+        raise box["e"]
+    log(f"{name}: {time.time() - t0:.1f} с")
+    return box.get("v")
+
+
 def analyze(rgb: np.ndarray, device: str | None = None, progress=None) -> Scene:
     dev = pick_device(device)
     if progress:
         progress(15, "сегментация")
+    log(f"--- запуск, устройство {dev}, кадр {rgb.shape[1]}x{rgb.shape[0]}")
+    import time as _t
+
+    _t0 = _t.time()
     groups = segment(rgb, dev)
+    log(f"сегментация: {_t.time() - _t0:.1f} с")
     if progress:
         progress(30, "глубина")
+    _t0 = _t.time()
     dep = depth(rgb, dev)
+    log(f"глубина: {_t.time() - _t0:.1f} с")
     reg = None
-    if os.environ.get("DWGSKETCH_REGIONS") != "0":
+    if os.environ.get("DWGSKETCH_REGIONS") != "0" and setting("regions", True) is not False:
         try:
             if progress:
                 progress(36, "области (SAM)")
             from .regions import segment_regions
 
-            reg = segment_regions(rgb, groups, dev)
+            reg = run_limited(lambda: segment_regions(rgb, groups, dev), SAM_LIMIT_S, "области SAM")
         except Exception as e:  # необязательный шаг
             import warnings
 
@@ -205,7 +268,7 @@ def analyze(rgb: np.ndarray, device: str | None = None, progress=None) -> Scene:
                 progress(40, "стекло")
             from .glass import glass_mask
 
-            gl = glass_mask(rgb, groups, reg, dev)
+            gl = run_limited(lambda: glass_mask(rgb, groups, reg, dev), GLASS_LIMIT_S, "стекло")
         except Exception as e:  # необязательный шаг
             import warnings
 

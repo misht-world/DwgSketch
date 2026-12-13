@@ -60,4 +60,12 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:  # noqa: BLE001
         print(f"ERROR {e}", file=sys.stderr)
         return 1
+    from . import scene
+
+    if scene.STUCK:  # брошенный зависший этап (поток) не даст процессу завершиться штатно
+        sys.stdout.flush()
+        sys.stderr.flush()
+        import os
+
+        os._exit(0)
     return 0

@@ -53,19 +53,22 @@ def segment_regions(rgb: np.ndarray, groups: np.ndarray, device: str) -> np.ndar
         del model
         sc._release()
     cand.sort(key=lambda t: -t[0])
+    # отбор дублей: маски на сетке 64x64, IoU одним умножением матриц (прежний перебор был квадратичным по пикселям)
     kept: list[np.ndarray] = []
-    kept_small: list[np.ndarray] = []
+    small = np.zeros((len(cand), 64 * 64), np.float32)
+    ksum = np.zeros(len(cand), np.float32)
+    nk = 0
     for _, mk in cand:
-        ms = mk[::4, ::4]
-        dup = False
-        for ks in kept_small:
-            inter = np.logical_and(ms, ks).sum()
-            if inter / (np.logical_or(ms, ks).sum() + 1) > DEDUP_IOU:
-                dup = True
-                break
-        if not dup:
-            kept.append(mk)
-            kept_small.append(ms)
+        v = (cv2.resize(mk.astype(np.uint8), (64, 64), interpolation=cv2.INTER_AREA) > 0).ravel().astype(np.float32)
+        sv = float(v.sum())
+        if nk:
+            inter = small[:nk] @ v
+            if bool(np.any(inter / (ksum[:nk] + sv - inter + 1.0) > DEDUP_IOU)):
+                continue
+        small[nk] = v
+        ksum[nk] = sv
+        nk += 1
+        kept.append(mk)
     kept.sort(key=lambda m: -int(m.sum()))
     lab = np.zeros((hs, ws), np.int32)
     for i, mk in enumerate(kept, 1):
