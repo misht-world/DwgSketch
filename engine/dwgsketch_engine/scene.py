@@ -53,7 +53,7 @@ def model_path(repo: str) -> str:
 
     target = models_dir() / repo.replace("/", "__")
     marker = target / ".dwgsketch_complete"
-    if marker.exists():
+    if marker.exists() or any(target.glob("*.safetensors")) or any(target.glob("*.bin")):
         return str(target)
     path = snapshot_download(repo, local_dir=str(target), ignore_patterns=["*.pth", "*.msgpack", "*.h5", "*.onnx"])
     if any(target.glob("*.safetensors")) or any(target.glob("*.bin")):

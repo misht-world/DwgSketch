@@ -13,7 +13,10 @@ def _offline_if_models_ready() -> None:
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "DwgSketch" / "models"
     need = ("shi-labs__oneformer_ade20k_swin_large", "depth-anything__Depth-Anything-V2-Small-hf",
             "facebook__sam2.1-hiera-small", "IDEA-Research__grounding-dino-base")
-    if all((base / n / ".dwgsketch_complete").exists() for n in need):
+    def ready(d: Path) -> bool:  # метка или готовые веса в папке (метка не нужна, если модель скачана раньше)
+        return (d / ".dwgsketch_complete").exists() or any(d.glob("*.safetensors")) or any(d.glob("*.bin"))
+
+    if all(ready(base / n) for n in need):
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
