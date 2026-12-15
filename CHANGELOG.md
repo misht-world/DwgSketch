@@ -21,3 +21,5 @@
 - Experimental: facade-element model (SegFormer CMP Facade) disabled by default (`DWGSKETCH_FACADE=1`); results in docs/models.md.
 - Shadows on walls: thin dense hatching (`SKETCH_SHADOW`, width 0) only where the same surface is darker; windows, frames and dark materials are told apart and left unhatched.
 - Glass: Grounding DINO + SAM regions find glazing; glass gets its own treatment (sparse diagonal glints, no wall shadow). `DWGSKETCH_GLASS=0` disables.
+- Vertical building edges (corners, accents) are found separately and drawn as long thick/medium lines (`verticals.py`).
+- Settings: `confirmReplace` (default false: the previous drawing is replaced without asking), `hideSource` (`ask`/`yes`/`no`), `regions` (false disables SAM, glass and shadows).

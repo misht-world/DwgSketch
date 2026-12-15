@@ -20,6 +20,12 @@ public sealed class Settings
     public double LineScale { get; set; } = 1.0;
     /// <summary>Глубина неровной обрезки краёв рисунка, доля длинной стороны (0 — выключено, по умолчанию 0,10).</summary>
     public double Edge { get; set; } = 0.10;
+    /// <summary>Спрашивать подтверждение, когда для растра уже есть рисунок (по умолчанию нет: старый рисунок заменяется).</summary>
+    public bool ConfirmReplace { get; set; }
+    /// <summary>Скрывать исходный растр после обработки: ask — спросить, yes — скрывать, no — не трогать.</summary>
+    public string HideSource { get; set; } = "ask";
+    /// <summary>Нарезка SAM, стекло и тени (false — классический режим без них).</summary>
+    public bool Regions { get; set; } = true;
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DwgSketch");
     public static string FilePath => Path.Combine(Dir, "settings.json");
@@ -39,6 +45,9 @@ public sealed class Settings
         s.Density = o.OptString("density") ?? s.Density;
         s.LineScale = Math.Max(0.2, Math.Min(5.0, o.OptNumber("lineScale", s.LineScale)));
         s.Edge = Math.Max(0.0, Math.Min(0.3, o.OptNumber("edge", s.Edge)));
+        s.ConfirmReplace = o.OptBool("confirmReplace", s.ConfirmReplace);
+        s.HideSource = o.OptString("hideSource") ?? s.HideSource;
+        s.Regions = o.OptBool("regions", s.Regions);
         s.Detail = Math.Max(1, Math.Min(7, (int)o.OptNumber("detail", s.Detail)));
         return s;
     }
@@ -55,6 +64,9 @@ public sealed class Settings
             ["detail"] = new JsonNumber(Detail),
             ["lineScale"] = new JsonNumber(LineScale),
             ["edge"] = new JsonNumber(Edge),
+            ["confirmReplace"] = new JsonBool(ConfirmReplace),
+            ["hideSource"] = new JsonString(HideSource),
+            ["regions"] = new JsonBool(Regions),
         };
         File.WriteAllText(FilePath, o.ToJson(), new UTF8Encoding(false));
     }

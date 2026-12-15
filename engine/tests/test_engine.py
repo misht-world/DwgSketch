@@ -241,3 +241,19 @@ def test_shadow_separates_shade_from_dark_element():
     assert shadow[100:190, 200:290].mean() > 0.8
     assert shadow[50:80, 40:70].mean() < 0.1
     assert dark[50:80, 40:70].mean() > 0.8
+
+
+def test_vertical_edges_finds_corner():
+    import numpy as np
+
+    from dwgsketch_engine.verticals import vertical_edges
+
+    g = np.full((300, 300), 0.85, np.float32)
+    g[:, 150:] = 0.35  # две грани здания с вертикальным ребром на x=150
+    g[0:40, :] = 0.9
+    b = np.ones((300, 300), bool)
+    thick, medium = vertical_edges(g, b, 1.0, 8)
+    lines = thick + medium
+    assert lines
+    xs = [(a[0] + b2[0]) / 2 for a, b2 in lines]
+    assert any(abs(x - 150) < 4 for x in xs)

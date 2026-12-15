@@ -99,7 +99,7 @@ public sealed class SketchCommand
             bool replace = false;
             if (previous.Count > 0)
             {
-                replace = AskYesNo(ed, "\nДля этого растра уже есть рисунок. Заменить?", true);
+                replace = !settings.ConfirmReplace || AskYesNo(ed, "\nДля этого растра уже есть рисунок. Заменить?", true);
             }
 
             if (replace) DrawingWriter.RemovePrevious(tr, previous);
@@ -108,7 +108,13 @@ public sealed class SketchCommand
         }
 
         ed.WriteMessage($"\nГотово: {result.PolylineCount:N0} полилиний, {sw.Elapsed.TotalSeconds:0} с.");
-        if (AskYesNo(ed, "\nСкрыть исходное изображение?", true))
+        bool hide = settings.HideSource switch
+        {
+            "yes" => true,
+            "no" => false,
+            _ => AskYesNo(ed, "\nСкрыть исходное изображение?", true),
+        };
+        if (hide)
         {
             using (doc.LockDocument())
             using (Transaction tr = db.TransactionManager.StartTransaction())

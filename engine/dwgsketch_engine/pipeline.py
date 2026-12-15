@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from collections.abc import Callable
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -122,6 +122,19 @@ def run(
             medium = ps.snap_polylines(medium, persp, cfg.straight_min_len)
         contour = contour + thick
         details = details + medium
+    if scene is not None:
+        from . import scene as sc
+        from .verticals import vertical_edges
+
+        vk = max(img.gray.shape) / 1280.0
+        vt, vm = vertical_edges(img.gray, np.isin(scene.groups, [sc.BUILDING, sc.GLASS]), vk, 6 + 2 * detail)
+        if persp is not None and persp.vps:
+            vt = ps.snap_polylines(vt, persp, cfg.straight_min_len)
+            vm = ps.snap_polylines(vm, persp, cfg.straight_min_len)
+        contour = contour + vt
+        details = details + vm
+        if debug_dir:
+            _log_vertical = len(vt), len(vm)
     if cfg.glass_sets and scene is not None and scene.regions is None:
         from . import scene as sc
         from .handdrawn import opening_frames
