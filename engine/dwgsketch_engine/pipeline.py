@@ -127,7 +127,7 @@ def run(
         from .verticals import vertical_edges
 
         vk = max(img.gray.shape) / 1280.0
-        vt, vm = vertical_edges(img.gray, np.isin(scene.groups, [sc.BUILDING, sc.GLASS]), vk, 6 + 2 * detail)
+        vt, vm = vertical_edges(img.gray, np.isin(scene.groups, [sc.BUILDING, sc.GLASS]), vk, 6 + 2 * detail, scene.groups == sc.SKY)
         if persp is not None and persp.vps:
             vt = ps.snap_polylines(vt, persp, cfg.straight_min_len)
             vm = ps.snap_polylines(vm, persp, cfg.straight_min_len)
