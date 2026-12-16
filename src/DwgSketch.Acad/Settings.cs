@@ -22,8 +22,8 @@ public sealed class Settings
     public double Edge { get; set; } = 0.10;
     /// <summary>Спрашивать подтверждение, когда для растра уже есть рисунок (по умолчанию нет: старый рисунок заменяется).</summary>
     public bool ConfirmReplace { get; set; }
-    /// <summary>Скрывать исходный растр после обработки: ask — спросить, yes — скрывать, no — не трогать.</summary>
-    public string HideSource { get; set; } = "ask";
+    /// <summary>Скрывать исходный растр после обработки: yes — скрывать без вопроса (по умолчанию), ask — спросить, no — не трогать.</summary>
+    public string HideSource { get; set; } = "yes";
     /// <summary>Нарезка SAM, стекло и тени (false — классический режим без них).</summary>
     public bool Regions { get; set; } = true;
 
