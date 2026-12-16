@@ -82,7 +82,7 @@ def run(
         plant_veg = pl["veg"]
         from .plants import car_lines
 
-        cars = car_lines(scene.groups, kk, np.random.default_rng(9))
+        cars = car_lines(scene.groups, img.gray, kk, np.random.default_rng(9))
         plant_contour = plant_contour + [c for c in cars]
         vehmask = scene.groups == sc.VEHICLE
 
@@ -94,8 +94,8 @@ def run(
             x, y = line[len(line) // 2]
             return not vehmask[min(vehmask.shape[0] - 1, max(0, int(y))), min(vehmask.shape[1] - 1, max(0, int(x)))]
 
-        contour = [c for c in contour if not_veg(c) and not_car(c)]
-        details = [c for c in details if not_veg(c) and not_car(c)]
+        contour = [c for c in contour if not_veg(c)]
+        details = [c for c in details if not_veg(c)]
     persp = None
     if scene is not None:
         p(55, "перспектива")

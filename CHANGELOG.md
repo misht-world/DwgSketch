@@ -25,3 +25,4 @@
 - Settings: `confirmReplace` (default false: the previous drawing is replaced without asking), `hideSource` (`yes` by default / `ask` / `no`), `regions` (false disables SAM, glass and shadows).
 - Edge cut depth (`edge`) is now asked in the settings step of the command (percent, 0 = off) and remembered in settings.json.
 - Facade clean-up: small plants enclosed by the building (balcony flowers) are not outlined, small winding scribbles on walls are dropped.
+- Cars are drawn from the real image contours (3/4 silhouette, wheels found by dark blobs, ground shadow) instead of a flat schematic template.

@@ -373,40 +373,75 @@ def trunk_lines(polys: list[Polyline], tree_mask: np.ndarray, k: float) -> list[
     return out
 
 
-def car_lines(groups: np.ndarray, k: float, rng: np.random.Generator) -> list[Polyline]:
-    """Автомобили схематично: кузов (силуэт упрощён до нескольких прямых), стёкла, пояс кузова, колёса-эллипсы."""
+def _ellipse(cx: float, cy: float, rx: float, ry: float, n: int, rng: np.random.Generator, wob: float = 0.0, a0: float = 0.0):
+    t = np.linspace(a0, a0 + 2 * math.pi + 0.15, n)
+    return [(cx + rx * math.cos(a) * (1 + wob * rng.normal()), cy + ry * math.sin(a) * (1 + wob * rng.normal())) for a in t]
+
+
+def car_lines(groups: np.ndarray, gray: np.ndarray, k: float, rng: np.random.Generator) -> list[Polyline]:
+    """Автомобили: форма берётся с самого изображения (контуры остаются в слоях), здесь — то, что даёт объём:
+    настоящие колёса по тёмным пятнам, тень на земле под днищем и чуть выступающий нижний край кузова."""
     from . import scene as sc
 
     mask = _clean(groups == sc.VEHICLE, k, 10)
     lab, n = ndimage.label(mask)
     out: list[Polyline] = []
+    H, W = mask.shape
     for i in range(1, n + 1):
-        m = (lab == i).astype(np.uint8)
+        m = lab == i
         ys, xs = np.nonzero(m)
         if len(xs) < (14 * k) ** 2:
             continue
-        x0, x1, y0, y1 = float(xs.min()), float(xs.max()), float(ys.min()), float(ys.max())
+        x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
         w, h = x1 - x0, y1 - y0
-        if w < 1.4 * h:  # не похоже на автомобиль сбоку/в три четверти
+        if w < 1.3 * h:
             continue
-        cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        # колёса: тёмные компактные пятна в нижней трети кузова
+        lo = y0 + int(0.5 * h)
+        sub = m[lo:y1 + 1, x0:x1 + 1]
+        g = gray[lo:y1 + 1, x0:x1 + 1]
+        thr = min(0.30, float(np.percentile(g[sub], 25))) if sub.any() else 0.0
+        dark = (g < max(thr, 0.12)) & sub
+        dark = cv2.morphologyEx(dark.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        dl, dn = ndimage.label(dark)
+        wheels = []
+        for j in range(1, dn + 1):
+            wy, wx = np.nonzero(dl == j)
+            ww, wh = wx.max() - wx.min() + 1, wy.max() - wy.min() + 1
+            if 0.10 * h < wh < 0.65 * h and 0.8 <= ww / wh <= 1.8 and len(wx) > 0.45 * ww * wh * 0.7:
+                wheels.append((x0 + wx.min() + ww / 2, lo + wy.min() + wh / 2, ww / 2, wh / 2))
+        wheels.sort(key=lambda t: t[0])
+        if len(wheels) > 2:  # оставить крайние: передний и задний
+            wheels = [wheels[0], wheels[-1]]
+        if not wheels:  # колёс не нашли — по пропорциям
+            r = 0.2 * h
+            wheels = [(x0 + 0.2 * w, y1 - 0.9 * r, 1.1 * r, r), (x0 + 0.8 * w, y1 - 0.9 * r, 1.1 * r, r)]
+        # силуэт кузова: детальнее прежнего, но без шума
+        cnts, _ = cv2.findContours(m.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         c = max(cnts, key=cv2.contourArea)
-        ap = cv2.approxPolyDP(c, 0.025 * cv2.arcLength(c, True), True).reshape(-1, 2).astype(float)
-        out.append([(float(x), float(y)) for x, y in np.vstack([ap, ap[:1]])])
-        # пояс кузова и нижняя линия стёкол
-        belt = y0 + 0.5 * h
-        out.append([(x0 + 0.05 * w, belt), (x1 - 0.04 * w, belt + float(rng.uniform(-1, 1)) * k)])
-        # стойки стёкол
-        top = ys[xs < x0 + 0.5 * w].min() if (xs < x0 + 0.5 * w).any() else y0
-        for fx in (0.28, 0.5, 0.7):
-            out.append([(x0 + fx * w, belt), (x0 + (fx + 0.05 * (fx - 0.5)) * w, max(y0, top) + 0.15 * h)])
-        # колёса: два эллипса у нижней кромки
-        ry = 0.22 * h
-        rx = 0.8 * ry
-        for fx in (0.2, 0.8):
-            cx, cy = x0 + fx * w, y1 - 0.5 * ry
-            t = np.linspace(0, 2 * math.pi, 22)
-            out.append([(cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in t])
-            t = np.linspace(0, 2 * math.pi, 14)
-            out.append([(cx + 0.45 * rx * math.cos(a), cy + 0.45 * ry * math.sin(a)) for a in t])
+        ap = cv2.approxPolyDP(c, 0.010 * cv2.arcLength(c, True), True).reshape(-1, 2).astype(float)
+        cut = y1 - 0.12 * h  # днище не обводим: там тень и колёса
+        pts = [(float(x), float(y)) for x, y in ap if y < cut]
+        if len(pts) > 3:
+            out.append(pts)
+        for cx, cy, rx, ry in wheels:
+            rx, ry = rx * 1.25, ry * 1.2  # шина чуть больше тёмного ядра
+            out.append(_ellipse(cx, cy, rx, ry, 26, rng, 0.012))
+            out.append(_ellipse(cx, cy, 0.55 * rx, 0.55 * ry, 16, rng, 0.02))
+            out.append(_ellipse(cx, cy, 0.2 * rx, 0.2 * ry, 8, rng))
+            for fy in np.linspace(-0.8, 0.8, 5):  # частая штриховка шины между внешним и внутренним кругом
+                half = rx * math.sqrt(max(1 - fy * fy, 0.0))
+                if abs(fy) > 0.5:
+                    out.append([(cx - half * 0.92, cy + fy * ry), (cx + half * 0.92, cy + fy * ry)])
+        # тень на земле под кузовом: тонкие горизонтальные штрихи со сдвигом вправо-вниз
+        sh_h = 0.16 * h
+        step = max(2.0 * k, sh_h / 6)
+        yy = y1 - 0.06 * h
+        while yy < y1 + sh_h and yy < H - 1:
+            t = (yy - y1) / sh_h
+            xa = x0 + 0.02 * w + max(t, 0) * 0.06 * w
+            xb = x1 + 0.10 * w * (0.5 + t) - rng.uniform(0, 0.08) * w
+            if xb > xa:
+                out.append([(xa, yy), (min(xb, W - 1.0), yy + float(rng.normal(0, 0.3)) * k)])
+            yy += step * rng.uniform(0.8, 1.3)
     return out
