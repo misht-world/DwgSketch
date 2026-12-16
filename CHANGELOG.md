@@ -23,3 +23,5 @@
 - Glass: Grounding DINO + SAM regions find glazing; glass gets its own treatment (sparse diagonal glints, no wall shadow). `DWGSKETCH_GLASS=0` disables.
 - Vertical building edges (corners, accents) are found separately and drawn as long thick/medium lines (`verticals.py`); edges that protrude into the sky are the main accents (triple weight, shorter minimum length).
 - Settings: `confirmReplace` (default false: the previous drawing is replaced without asking), `hideSource` (`yes` by default / `ask` / `no`), `regions` (false disables SAM, glass and shadows).
+- Edge cut depth (`edge`) is now asked in the settings step of the command (percent, 0 = off) and remembered in settings.json.
+- Facade clean-up: small plants enclosed by the building (balcony flowers) are not outlined, small winding scribbles on walls are dropped.

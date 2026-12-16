@@ -131,6 +131,8 @@ def run(
         if persp is not None and persp.vps:
             vt = ps.snap_polylines(vt, persp, cfg.straight_min_len)
             vm = ps.snap_polylines(vm, persp, cfg.straight_min_len)
+        contour = _drop_scribbles(contour, np.isin(scene.groups, [sc.BUILDING, sc.GLASS]), vk)
+        details = _drop_scribbles(details, np.isin(scene.groups, [sc.BUILDING, sc.GLASS]), vk)
         contour = contour + vt
         details = details + vm
         if debug_dir:
@@ -225,6 +227,27 @@ def run(
         "stats": {"polylines": n_poly, "vertices": n_vert, "seconds": round(time.time() - t0, 2)},
         "warnings": warnings,
     }
+
+
+def _drop_scribbles(lines, wall: np.ndarray, k: float):
+    """Мелкие извилистые каракули внутри стены (силуэты цветов в балконах, пятна): на фасаде это мусор, не архитектура."""
+    h, w = wall.shape
+    near = cv2.blur(wall.astype(np.float32), (int(41 * k) | 1,) * 2) > 0.45  # окружена стеной, даже если центр — цветок в балконе
+    wall = wall | near
+    out = []
+    for ln in lines:
+        a = np.asarray(ln, float)
+        if len(a) < 5:
+            out.append(ln)
+            continue
+        ext = float(np.hypot(*(a.max(0) - a.min(0))))
+        path = float(np.hypot(*np.diff(a, axis=0).T).sum())
+        cx, cy = a.mean(0)
+        inside = 0 <= int(cy) < h and 0 <= int(cx) < w and wall[int(cy), int(cx)]
+        if inside and ext < 90 * k and path > 1.5 * max(ext, 1.0):
+            continue
+        out.append(ln)
+    return out
 
 
 def _architectural(contour, details, persp, arch, cfg, k, keep_texture=False, gray=None, fine_out=None):

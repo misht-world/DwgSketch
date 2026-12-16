@@ -253,6 +253,29 @@ def branches(trunks: list[Polyline], k: float, rng: np.random.Generator) -> list
     return out
 
 
+def _drop_in_building(mask: np.ndarray, g: np.ndarray, k: float) -> np.ndarray:
+    """Убрать мелкие растения, окружённые зданием (цветы и кусты в балконах): их силуэт — случайные клякс-многоугольники."""
+    lab, n = ndimage.label(mask)
+    if n == 0:
+        return mask
+    wall = np.isin(g, (sc.BUILDING, sc.GLASS))
+    ring = np.ones((int(9 * k) | 1,) * 2, np.uint8)
+    out = mask.copy()
+    for i, sl in enumerate(ndimage.find_objects(lab), 1):
+        if sl is None:
+            continue
+        pad = int(10 * k)
+        y0, x0 = max(sl[0].start - pad, 0), max(sl[1].start - pad, 0)
+        y1, x1 = sl[0].stop + pad, sl[1].stop + pad
+        comp = lab[y0:y1, x0:x1] == i
+        if comp.sum() > (70 * k) ** 2:
+            continue
+        near = (cv2.dilate(comp.astype(np.uint8), ring) > 0) & ~comp
+        if near.any() and wall[y0:y1, x0:x1][near].mean() > 0.6:
+            out[y0:y1, x0:x1][comp] = False
+    return out
+
+
 def plant_layers(scn, tone: np.ndarray, cfg: StyleConfig, k: float, rng: np.random.Generator) -> dict[str, list[Polyline]]:
     """Возвращает {'contour': силуэты, 'veg': скупое заполнение}. tone — рабочий тон 0..1 (0 — тёмный)."""
     g = scn.groups
@@ -261,8 +284,8 @@ def plant_layers(scn, tone: np.ndarray, cfg: StyleConfig, k: float, rng: np.rand
     out: dict[str, list[Polyline]] = {"contour": [], "veg": []}
     tone_local = cv2.GaussianBlur(tone, (0, 0), 6 * k)
 
-    tree = _clean(g == sc.TREE, k, 14)
-    shrub = _clean(g == sc.SHRUB, k, 10)
+    tree = _drop_in_building(_clean(g == sc.TREE, k, 14), g, k)
+    shrub = _drop_in_building(_clean(g == sc.SHRUB, k, 10), g, k)
     # силуэт групп (весь лес/куст как единая масса)
     sil = _outline(tree, tone_local, depth, 26, 1.0, k, rng) + _outline(shrub, tone_local, depth, 14, 0.8, k, rng)
     out["contour"] += _chunk(sil, 90 * k, 230 * k, rng, k)

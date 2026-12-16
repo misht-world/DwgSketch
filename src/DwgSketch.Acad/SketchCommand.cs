@@ -162,7 +162,7 @@ public sealed class SketchCommand
         }
     }
 
-    /// <summary>Детализация 1–7 и плотность прямо в команде; значения сохраняются в settings.json.</summary>
+    /// <summary>Детализация 1–7, плотность и обрезка краёв прямо в команде; последний выбор сохраняется в settings.json.</summary>
     private static void AskSettings(Editor ed, Settings s)
     {
         var d = new PromptIntegerOptions("\nДетализация 1 (минимум) … 7 (максимум; 5 — очень детально)")
@@ -185,6 +185,19 @@ public sealed class SketchCommand
         p.Keywords.Default = s.Density is "light" or "dense" ? s.Density : "normal";
         PromptResult pr = ed.GetKeywords(p);
         s.Density = pr.Status == PromptStatus.None ? p.Keywords.Default : pr.Status == PromptStatus.OK ? pr.StringResult : s.Density;
+
+        var e = new PromptDoubleOptions("\nНеровная обрезка краёв, % от размера рисунка (0 — выключена, до 30)")
+        {
+            AllowNegative = false,
+            DefaultValue = Math.Round(s.Edge * 100.0, 1),
+            UseDefaultValue = true,
+        };
+        PromptDoubleResult er = ed.GetDouble(e);
+        if (er.Status == PromptStatus.OK)
+        {
+            s.Edge = Math.Max(0.0, Math.Min(30.0, er.Value)) / 100.0;
+        }
+
         s.Save();
     }
 
